@@ -1,0 +1,32 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/al-tokarev/gophprofile/internal/handler"
+	"github.com/al-tokarev/gophprofile/internal/logger"
+	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
+)
+
+// NewRouter возвращает необходимый handler по полученному маршруту
+func NewRouter(h *handler.Handler, l *zap.SugaredLogger) http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(logger.WithLogging(l))
+
+	r.Get("/web/upload", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "web/static/index.html")
+	})
+	r.Post("/api/v1/avatars", h.Avatar.Create)
+	r.Get("/api/v1/avatars/{avatar_id}", h.Avatar.GetByID)
+	r.Get("/api/v1/users/{user_id}/avatar", h.Avatar.GetByUserID)
+	r.Get("/api/v1/avatars/{avatar_id}/metadata", h.Avatar.GetMetaData)
+	r.Get("/api/v1/users/{user_id}/avatars", h.Avatar.GetList)
+	r.Delete("/api/v1/avatars/{avatar_id}", h.Avatar.DeleteByID)
+	r.Delete("/api/v1/users/{user_id}/avatar", h.Avatar.DeleteByUserID)
+
+	r.Get("/health", h.Health.Check)
+
+	return r
+}
