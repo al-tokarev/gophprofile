@@ -11,6 +11,7 @@ import (
 
 // Options содержит параметры конфигурации приложения.
 type Options struct {
+	AppENV            string
 	HTTPAddr          string
 	DatabaseDSN       string
 	MaxUploadByteSize int64
@@ -26,7 +27,7 @@ type Options struct {
 // Приоритет: флаги > ENV > значения по умолчанию.
 func NewConfig(args []string) (*Options, error) {
 	opts := &Options{
-		HTTPAddr: "localhost:8080",
+		AppENV: "development",
 	}
 
 	if err := loadFromEnv(opts); err != nil {
@@ -35,6 +36,7 @@ func NewConfig(args []string) (*Options, error) {
 	if err := parseFlags(opts, args); err != nil {
 		return nil, fmt.Errorf("error by parse flags: %w", err)
 	}
+
 	if err := opts.validate(); err != nil {
 		return nil, fmt.Errorf("error by validate config options: %w", err)
 	}
@@ -43,6 +45,9 @@ func NewConfig(args []string) (*Options, error) {
 }
 
 func loadFromEnv(opts *Options) error {
+	if v, ok := os.LookupEnv("APP_ENV"); ok {
+		opts.AppENV = v
+	}
 	if v, ok := os.LookupEnv("HTTP_ADDR"); ok {
 		opts.HTTPAddr = v
 	}
@@ -93,6 +98,22 @@ func (opts *Options) validate() error {
 		return fmt.Errorf("incorrect host: %w", err)
 	} else if _, err := strconv.Atoi(port); err != nil {
 		return fmt.Errorf("incorrect port: %w", err)
+	}
+
+	if opts.S3Endpoint == "" {
+		return errors.New("s3 endpoint is required")
+	}
+	if opts.S3Bucket == "" {
+		return errors.New("s3 bucket is required")
+	}
+	if opts.S3AccessKeyID == "" {
+		return errors.New("s3 access key is required")
+	}
+	if opts.S3SecretAccessKey == "" {
+		return errors.New("s3 secret key is required")
+	}
+	if opts.RabbitURL == "" {
+		return errors.New("rabbit URL is required")
 	}
 
 	return nil

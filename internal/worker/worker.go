@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -40,7 +41,7 @@ func New(repo Repository, s3 S3Client, l *zap.SugaredLogger) *Worker {
 func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	var e broker.AvatarUploadEvent
 	if err := json.Unmarshal(body, &e); err != nil {
-		return fmt.Errorf("unmarshal upload event: %w", err)
+		return fmt.Errorf("%w: unmarshal upload event: %v", broker.ErrInvalidMessage, err)
 	}
 
 	w.l.Infow("handle upload", "avatar_id", e.AvatarID)
@@ -49,12 +50,12 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	if err != nil {
 		return fmt.Errorf("find avatar: %w", err)
 	}
-	if ava.ProcessingStatus == "completed" {
+	if ava.ProcessingStatus == avatar.ProcessingStatusCompleted {
 		w.l.Infow("avatar already processed", "avatar_id", e.AvatarID)
 		return nil
 	}
 
-	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, "processing", nil); err != nil {
+	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusProcessing, nil); err != nil {
 		return fmt.Errorf("set processing: %w", err)
 	}
 
@@ -69,6 +70,11 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 		return fmt.Errorf("read object: %w", err)
 	}
 
+	img, err := imaging.Decode(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("%w: decode image: %v", broker.ErrInvalidMessage, err)
+	}
+
 	thumbs := make(map[string]string)
 	sizes := []struct {
 		name string
@@ -79,11 +85,6 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	}
 
 	for _, s := range sizes {
-		img, err := imaging.Decode(bytes.NewReader(data))
-		if err != nil {
-			return fmt.Errorf("decode image: %w", err)
-		}
-
 		resized := imaging.Fit(img, s.w, s.h, imaging.Lanczos)
 		var buf bytes.Buffer
 		if err := imaging.Encode(&buf, resized, imaging.JPEG); err != nil {
@@ -97,7 +98,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 		thumbs[s.name] = key
 	}
 
-	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, "completed", thumbs); err != nil {
+	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusCompleted, thumbs); err != nil {
 		return fmt.Errorf("set completed: %w", err)
 	}
 
@@ -109,14 +110,20 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 func (w *Worker) HandleDeleteEvent(ctx context.Context, body []byte) error {
 	var e broker.AvatarDeleteEvent
 	if err := json.Unmarshal(body, &e); err != nil {
-		return fmt.Errorf("unmarshal delete event: %w", err)
+		return fmt.Errorf("%w: unmarshal delete event: %v", broker.ErrInvalidMessage, err)
 	}
 
+	var errs []error
 	for _, key := range e.S3Keys {
 		if err := w.s3.DeleteObject(ctx, key); err != nil {
-			return fmt.Errorf("delete object %s: %w", key, err)
+			errs = append(errs, fmt.Errorf("delete object %s: %w", key, err))
 		}
 	}
+
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
 	w.l.Infow("avatar files deleted", "avatar_id", e.AvatarID)
 	return nil
 }

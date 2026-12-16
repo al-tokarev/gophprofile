@@ -347,11 +347,12 @@ func TestDeleteByUserID(t *testing.T) {
 	tests := []struct {
 		name       string
 		pathUserID string
+		headerUser string
 		setup      func(*mocks.MockAvatarRepository, *mocks.MockS3Manager, *mocks.MockEventPublisher)
 		wantStatus int
 	}{
 		{
-			name: "ok", pathUserID: userID,
+			name: "ok", pathUserID: userID, headerUser: userID,
 			setup: func(repo *mocks.MockAvatarRepository, s3 *mocks.MockS3Manager, pub *mocks.MockEventPublisher) {
 				repo.EXPECT().DeleteByUserID(gomock.Any(), userID).
 					Return(&avatar.Avatar{UserID: userID, S3Key: "key"}, nil)
@@ -360,11 +361,19 @@ func TestDeleteByUserID(t *testing.T) {
 			wantStatus: http.StatusNoContent,
 		},
 		{
-			name: "not found", pathUserID: userID,
+			name: "not found", pathUserID: userID, headerUser: userID,
 			setup: func(repo *mocks.MockAvatarRepository, s3 *mocks.MockS3Manager, pub *mocks.MockEventPublisher) {
 				repo.EXPECT().DeleteByUserID(gomock.Any(), userID).Return(nil, avatar.ErrNotFound)
 			},
 			wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "no user id", pathUserID: userID, headerUser: "",
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "wrong user id", pathUserID: userID, headerUser: "other",
+			wantStatus: http.StatusForbidden,
 		},
 	}
 
@@ -374,7 +383,8 @@ func TestDeleteByUserID(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(repo, s3, pub)
 			}
-			w := serve("/api/v1/users/{user_id}/avatar", h.DeleteByUserID, http.MethodDelete, "/api/v1/users/"+tt.pathUserID+"/avatar", "", "")
+			w := serve("/api/v1/users/{user_id}/avatar", h.DeleteByUserID, http.MethodDelete,
+				"/api/v1/users/"+tt.pathUserID+"/avatar", "", tt.headerUser)
 			require.Equal(t, tt.wantStatus, w.Code, "body: %s", w.Body.String())
 		})
 	}

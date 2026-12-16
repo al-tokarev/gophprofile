@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -84,7 +85,13 @@ func (r *RabbitMQ) Publish(ctx context.Context, routingKey string, event any) er
 // Consume запускает цикл чтения очереди с ручным ack.
 // handler возвращает ошибку: nil → ack, err → nack с requeue.
 func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(context.Context, []byte) error) error {
-	msgs, err := r.ch.Consume(queue, "", false, false, false, false, nil)
+	ch, err := r.conn.Channel()
+	if err != nil {
+		return fmt.Errorf("open channel for %s: %w", queue, err)
+	}
+	defer ch.Close()
+
+	msgs, err := ch.Consume(queue, "", false, false, false, false, nil)
 	if err != nil {
 		return fmt.Errorf("consume %s: %w", queue, err)
 	}
@@ -97,9 +104,12 @@ func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(conte
 			if !ok {
 				return nil
 			}
-
 			if err := handler(ctx, msg.Body); err != nil {
 				r.l.Errorw("handle message failed", "queue", queue, "error", err)
+				if errors.Is(err, ErrInvalidMessage) {
+					_ = msg.Nack(false, false)
+					continue
+				}
 				_ = msg.Nack(false, true)
 				continue
 			}

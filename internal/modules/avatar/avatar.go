@@ -6,6 +6,21 @@ import (
 	"github.com/google/uuid"
 )
 
+// Статусы загрузки оригинала в S3.
+const (
+	UploadStatusUploading = "uploading"
+	UploadStatusUploaded  = "uploaded"
+	UploadStatusFailed    = "failed"
+)
+
+// Статусы обработки (миниатюры).
+const (
+	ProcessingStatusPending    = "pending"
+	ProcessingStatusProcessing = "processing"
+	ProcessingStatusCompleted  = "completed"
+	ProcessingStatusFailed     = "failed"
+)
+
 type Avatar struct {
 	ID               uuid.UUID         `json:"id"`
 	UserID           string            `json:"user_id"`
@@ -18,5 +33,5 @@ type Avatar struct {
 	ProcessingStatus string            `json:"processing_status"`
 	CreatedAt        time.Time         `json:"created_at"`
 	UpdatedAt        time.Time         `json:"updated_at"`
-	DeletedAt        *time.Time        `json:"deleted_at"`
+	DeletedAt        *time.Time        `json:"-"`
 }

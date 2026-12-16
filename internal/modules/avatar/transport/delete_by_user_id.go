@@ -11,11 +11,28 @@ import (
 )
 
 func (h *AvatarHandler) DeleteByUserID(w http.ResponseWriter, r *http.Request) {
+	headerUserID := strings.TrimSpace(r.Header.Get("X-User-ID"))
+	if headerUserID == "" {
+		transport.RespondJSON(w, http.StatusForbidden, map[string]string{
+			"error":   "Forbidden",
+			"details": "X-User-ID header is required",
+		})
+		return
+	}
+
 	userID := chi.URLParam(r, "user_id")
 	if strings.TrimSpace(userID) == "" {
 		transport.RespondJSON(w, http.StatusBadRequest, map[string]string{
 			"error":   "Bad request",
 			"details": "Incorrect user id",
+		})
+		return
+	}
+
+	if headerUserID != userID {
+		transport.RespondJSON(w, http.StatusForbidden, map[string]string{
+			"error":   "Forbidden",
+			"details": "You can only delete your own avatars",
 		})
 		return
 	}

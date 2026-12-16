@@ -16,6 +16,7 @@ import (
 	"github.com/al-tokarev/gophprofile/internal/s3"
 	"github.com/al-tokarev/gophprofile/internal/worker"
 	"github.com/joho/godotenv"
+	"golang.org/x/sync/errgroup"
 )
 
 func main() {
@@ -35,7 +36,7 @@ func run() error {
 		return err
 	}
 
-	l, err := logger.NewLogger()
+	l, err := logger.NewLogger(cfg.AppENV)
 	if err != nil {
 		return err
 	}
@@ -64,24 +65,21 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	errCh := make(chan error, 2)
+	g, gctx := errgroup.WithContext(ctx)
 
-	go func() {
-		errCh <- br.Consume(ctx, "avatar.uploaded", w.HandleUploadEvent)
-	}()
-	go func() {
-		errCh <- br.Consume(ctx, "avatar.delete", w.HandleDeleteEvent)
-	}()
+	g.Go(func() error {
+		return br.Consume(gctx, "avatar.uploaded", w.HandleUploadEvent)
+	})
+	g.Go(func() error {
+		return br.Consume(gctx, "avatar.delete", w.HandleDeleteEvent)
+	})
 
 	l.Infow("worker started", "queues", []string{"avatar.uploaded", "avatar.delete"})
 
-	select {
-	case <-ctx.Done():
-		l.Infow("worker shutdown signal received")
-	case err := <-errCh:
-		if err != nil {
-			return err
-		}
+	if err := g.Wait(); err != nil {
+		return fmt.Errorf("worker: %w", err)
 	}
+
+	l.Infow("worker stopped gracefully")
 	return nil
 }

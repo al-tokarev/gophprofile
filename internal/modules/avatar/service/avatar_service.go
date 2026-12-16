@@ -53,7 +53,7 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 		MimeType:     in.MimeType,
 		SizeBytes:    in.Size,
 		S3Key:        s3Key,
-		UploadStatus: "uploaded",
+		UploadStatus: avatar.UploadStatusUploaded,
 	}
 
 	err := s.s3manager.PutObject(ctx, a.S3Key, a.SizeBytes, in.Content, a.MimeType)
@@ -63,7 +63,13 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 
 	createdA, err := s.repo.Create(ctx, a)
 	if err != nil {
-		_ = s.s3manager.DeleteObject(ctx, a.S3Key)
+		if delErr := s.s3manager.DeleteObject(ctx, a.S3Key); delErr != nil {
+			s.l.Errorw("compensate delete object failed",
+				"avatar_id", a.ID,
+				"s3_key", a.S3Key,
+				"error", delErr,
+			)
+		}
 		return nil, fmt.Errorf("by create: %w", err)
 	}
 

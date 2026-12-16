@@ -15,7 +15,7 @@ func (h *AvatarHandler) Create(w http.ResponseWriter, r *http.Request) {
 		h.l.Debugw("upload: missing user id")
 		transport.RespondJSON(w, http.StatusForbidden, map[string]string{
 			"error":   "Forbidden",
-			"details": "You can only delete your own avatars",
+			"details": "X-User-ID header is required",
 		})
 		return
 	}

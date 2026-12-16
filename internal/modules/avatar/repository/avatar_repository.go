@@ -25,8 +25,6 @@ func NewRepository(db *pgxpool.Pool, l *zap.SugaredLogger) *AvatarRepository {
 }
 
 func (repo *AvatarRepository) Create(ctx context.Context, avatar *avatar.Avatar) (*avatar.Avatar, error) {
-	repo.l.Info("Start add avatar's meta")
-
 	query := `
 		INSERT INTO avatars 
 		(id, user_id, file_name, mime_type, size_bytes, s3_key, upload_status) 
@@ -44,8 +42,6 @@ func (repo *AvatarRepository) Create(ctx context.Context, avatar *avatar.Avatar)
 }
 
 func (repo *AvatarRepository) FindAll(ctx context.Context, userID string) ([]avatar.Avatar, error) {
-	repo.l.Info("Start find list avatars")
-
 	query := `
 		SELECT 
 			id, file_name, mime_type, size_bytes, s3_key, thumbnail_s3_keys, 
@@ -82,8 +78,6 @@ func (repo *AvatarRepository) FindAll(ctx context.Context, userID string) ([]ava
 }
 
 func (repo *AvatarRepository) FindByID(ctx context.Context, id uuid.UUID) (*avatar.Avatar, error) {
-	repo.l.Info("Start find avatar's meta")
-
 	query := `
 		SELECT 
 			user_id, file_name, mime_type, size_bytes, s3_key, thumbnail_s3_keys, 
@@ -108,8 +102,6 @@ func (repo *AvatarRepository) FindByID(ctx context.Context, id uuid.UUID) (*avat
 }
 
 func (repo *AvatarRepository) FindByUserID(ctx context.Context, userID string) (*avatar.Avatar, error) {
-	repo.l.Info("Start find avatar's meta")
-
 	query := `
 		SELECT 
 			id, file_name, mime_type, size_bytes, s3_key, thumbnail_s3_keys, 
@@ -136,8 +128,6 @@ func (repo *AvatarRepository) FindByUserID(ctx context.Context, userID string) (
 }
 
 func (repo *AvatarRepository) DeleteByID(ctx context.Context, id uuid.UUID, userID string) (*avatar.Avatar, error) {
-	repo.l.Info("Start delete avatar's meta")
-
 	query := `
 		UPDATE avatars
 		SET deleted_at = now(), updated_at = now()
@@ -162,8 +152,6 @@ func (repo *AvatarRepository) DeleteByID(ctx context.Context, id uuid.UUID, user
 }
 
 func (repo *AvatarRepository) DeleteByUserID(ctx context.Context, userID string) (*avatar.Avatar, error) {
-	repo.l.Info("Start delete avatar's meta")
-
 	query := `
 		UPDATE avatars
 		SET deleted_at = now(), updated_at = now()
@@ -197,8 +185,6 @@ func (repo *AvatarRepository) UpdateProcessingStatus(
 	status string,
 	thumbs map[string]string,
 ) error {
-	repo.l.Infow("update processing status", "avatar_id", id, "status", status)
-
 	query := `
 		UPDATE avatars
 		SET processing_status = $1,

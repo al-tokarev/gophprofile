@@ -48,7 +48,7 @@ func run() error {
 		return err
 	}
 
-	l, err := logger.NewLogger()
+	l, err := logger.NewLogger(cfg.AppENV)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func runMigrations(dsn string) error {
 	}
 	defer m.Close()
 
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	return nil

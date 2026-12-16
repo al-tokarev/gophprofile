@@ -56,9 +56,10 @@ func (h *HealthHandler) Check(w http.ResponseWriter, r *http.Request) {
 		resp.Services["rabbitmq"] = "up"
 	}
 
+	status := http.StatusOK
 	if !allOK {
 		resp.Status = "degraded"
-		w.WriteHeader(http.StatusServiceUnavailable)
+		status = http.StatusServiceUnavailable
 	}
-	RespondJSON(w, http.StatusOK, resp)
+	RespondJSON(w, status, resp)
 }

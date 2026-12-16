@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/al-tokarev/gophprofile/internal/handler"
-	"github.com/al-tokarev/gophprofile/internal/logger"
+	"github.com/al-tokarev/gophprofile/internal/middleware"
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 )
@@ -13,7 +13,7 @@ import (
 func NewRouter(h *handler.Handler, l *zap.SugaredLogger) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(logger.WithLogging(l))
+	r.Use(middleware.WithLogging(l))
 
 	r.Get("/web/upload", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "web/static/index.html")
