@@ -74,7 +74,7 @@ func run() error {
 	}
 	defer br.Close()
 
-	avatarRepository := avatarrepository.NewRepository(db, l)
+	avatarRepository := avatarrepository.NewRepository(db)
 	avatarService := avatarservice.NewService(avatarRepository, s3manager, br, l)
 	avatarHandler := avatartransport.NewHandler(avatarService, l, cfg.MaxUploadByteSize)
 

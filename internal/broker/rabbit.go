@@ -83,7 +83,11 @@ func (r *RabbitMQ) Publish(ctx context.Context, routingKey string, event any) er
 }
 
 // Consume запускает цикл чтения очереди с ручным ack.
-// handler возвращает ошибку: nil → ack, err → nack с requeue.
+// Поведение по результату handler:
+//   - nil → ack (сообщение обработано);
+//   - ErrInvalidMessage → nack без requeue (постоянная ошибка);
+//   - любая другая err → nack с requeue (временная ошибка: сеть, БД, S3 —
+//     сообщение вернётся в очередь для повторной попытки).
 func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(context.Context, []byte) error) error {
 	ch, err := r.conn.Channel()
 	if err != nil {
@@ -102,7 +106,10 @@ func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(conte
 			return nil
 		case msg, ok := <-msgs:
 			if !ok {
-				return nil
+				if ctx.Err() != nil {
+					return nil
+				}
+				return fmt.Errorf("consume %s: channel closed unexpectedly", queue)
 			}
 			if err := handler(ctx, msg.Body); err != nil {
 				r.l.Errorw("handle message failed", "queue", queue, "error", err)

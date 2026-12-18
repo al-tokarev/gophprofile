@@ -41,13 +41,16 @@ func New(repo Repository, s3 S3Client, l *zap.SugaredLogger) *Worker {
 func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	var e broker.AvatarUploadEvent
 	if err := json.Unmarshal(body, &e); err != nil {
-		return fmt.Errorf("%w: unmarshal upload event: %v", broker.ErrInvalidMessage, err)
+		return fmt.Errorf("%w: unmarshal upload event: %w", broker.ErrInvalidMessage, err)
 	}
 
 	w.l.Infow("handle upload", "avatar_id", e.AvatarID)
 
 	ava, err := w.repo.FindByID(ctx, e.AvatarID)
 	if err != nil {
+		if errors.Is(err, avatar.ErrNotFound) {
+			return fmt.Errorf("%w: find avatar: %w", broker.ErrInvalidMessage, err)
+		}
 		return fmt.Errorf("find avatar: %w", err)
 	}
 	if ava.ProcessingStatus == avatar.ProcessingStatusCompleted {
@@ -56,6 +59,9 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	}
 
 	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusProcessing, nil); err != nil {
+		if errors.Is(err, avatar.ErrNotFound) {
+			return fmt.Errorf("%w: set processing: %w", broker.ErrInvalidMessage, err)
+		}
 		return fmt.Errorf("set processing: %w", err)
 	}
 
@@ -72,7 +78,13 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 
 	img, err := imaging.Decode(bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("%w: decode image: %v", broker.ErrInvalidMessage, err)
+		if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusFailed, nil); err != nil {
+			if errors.Is(err, avatar.ErrNotFound) {
+				return fmt.Errorf("%w: set failed: %w", broker.ErrInvalidMessage, err)
+			}
+			return fmt.Errorf("set failed: %w", err)
+		}
+		return fmt.Errorf("%w: decode image: %w", broker.ErrInvalidMessage, err)
 	}
 
 	thumbs := make(map[string]string)
@@ -99,6 +111,9 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	}
 
 	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusCompleted, thumbs); err != nil {
+		if errors.Is(err, avatar.ErrNotFound) {
+			return fmt.Errorf("%w: set completed: %w", broker.ErrInvalidMessage, err)
+		}
 		return fmt.Errorf("set completed: %w", err)
 	}
 
@@ -110,7 +125,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 func (w *Worker) HandleDeleteEvent(ctx context.Context, body []byte) error {
 	var e broker.AvatarDeleteEvent
 	if err := json.Unmarshal(body, &e); err != nil {
-		return fmt.Errorf("%w: unmarshal delete event: %v", broker.ErrInvalidMessage, err)
+		return fmt.Errorf("%w: unmarshal delete event: %w", broker.ErrInvalidMessage, err)
 	}
 
 	var errs []error

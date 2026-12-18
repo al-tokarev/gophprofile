@@ -27,10 +27,10 @@ docker compose down -v
 curl -s http://localhost:8080/health | jq
 
 # загрузка
-curl -s https://image.fonwall.ru/o/uc/leaves-application-form-autumn.jpg -o /tmp/t.jpg
+curl -s https://img.pravda.ru/image/preview/article/2/5/2/2143252_five.jpeg -o /tmp/t.jpeg
 curl -i -X POST http://localhost:8080/api/v1/avatars \
   -H "X-User-ID: user1" \
-  -F "image=@/tmp/t.jpg"
+  -F "image=@/tmp/t.jpeg"
 
 # метаданные
 curl -s http://localhost:8080/api/v1/avatars/<id>/metadata | jq
@@ -70,11 +70,12 @@ curl -i -X DELETE http://localhost:8080/api/v1/avatars/<id> -H "X-User-ID: user1
 
 | Переменная | Описание |
 |---|---|
+| `APP_ENV` | режим логгера: `production` (по умолчанию `development`) |
 | `DATABASE_DSN` | DSN PostgreSQL |
 | `S3_ENDPOINT` | `http://silo:9000` |
 | `S3_BUCKET` | `avatars` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | `siloadmin`/`siloadmin` |
 | `S3_USE_SSL` | `false` |
 | `RABBIT_URL` | `amqp://gophprofile:gophprofile@rabbitmq:5672/` |
-| `HTTP_ADDR` | `:8080` (только server) |
+| `HTTP_ADDR` | адрес HTTP-сервера; обязателен для server и worker (используется в валидации конфига) |
 | `MAX_UPLOAD_BYTE_SIZE` | `10485760` (10 MiB) |

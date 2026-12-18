@@ -27,7 +27,8 @@ type Options struct {
 // Приоритет: флаги > ENV > значения по умолчанию.
 func NewConfig(args []string) (*Options, error) {
 	opts := &Options{
-		AppENV: "development",
+		AppENV:   "development",
+		HTTPAddr: "localhost:8080",
 	}
 
 	if err := loadFromEnv(opts); err != nil {

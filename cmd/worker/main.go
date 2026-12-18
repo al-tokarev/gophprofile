@@ -52,7 +52,7 @@ func run() error {
 		return fmt.Errorf("s3: %w", err)
 	}
 
-	repo := avatarrepository.NewRepository(db, l)
+	repo := avatarrepository.NewRepository(db)
 
 	br, err := broker.NewRabbitMQ(cfg.RabbitURL, l)
 	if err != nil {

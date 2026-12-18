@@ -9,18 +9,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
 )
 
 type AvatarRepository struct {
 	db *pgxpool.Pool
-	l  *zap.SugaredLogger
 }
 
-func NewRepository(db *pgxpool.Pool, l *zap.SugaredLogger) *AvatarRepository {
+func NewRepository(db *pgxpool.Pool) *AvatarRepository {
 	return &AvatarRepository{
 		db: db,
-		l:  l.With(zap.String("component", "avatar repository")),
 	}
 }
 

@@ -93,7 +93,6 @@ services:
       dockerfile: Dockerfile
     entrypoint: ["/app/worker"]
     environment:
-      HTTP_ADDR: ":8081"
       DATABASE_DSN: "postgres://gophprofile:gophprofile@postgres:5432/gophprofile?sslmode=disable"
       S3_ENDPOINT: "http://silo:9000"
       S3_BUCKET: "avatars"
