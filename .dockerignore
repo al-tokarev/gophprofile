@@ -1,0 +1,8 @@
+.git
+.gitignore
+*.md
+coverage.out
+coverage.html
+.env
+certs
+tmp
