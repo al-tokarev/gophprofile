@@ -113,7 +113,7 @@ func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(conte
 			}
 			if err := handler(ctx, msg.Body); err != nil {
 				r.l.Errorw("handle message failed", "queue", queue, "error", err)
-				if errors.Is(err, ErrInvalidMessage) {
+				if errors.Is(err, ErrPermanent) {
 					_ = msg.Nack(false, false)
 					continue
 				}

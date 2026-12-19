@@ -2,4 +2,4 @@ package broker
 
 import "errors"
 
-var ErrInvalidMessage = errors.New("invalid message")
+var ErrPermanent = errors.New("permanent error")

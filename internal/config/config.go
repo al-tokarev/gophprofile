@@ -4,7 +4,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"strconv"
 )
@@ -95,12 +94,6 @@ func (opts *Options) validate() error {
 	if opts.DatabaseDSN == "" {
 		return errors.New("database DSN is required (env DATABASE_DSN or flag -d)")
 	}
-	if _, port, err := net.SplitHostPort(opts.HTTPAddr); err != nil {
-		return fmt.Errorf("incorrect host: %w", err)
-	} else if _, err := strconv.Atoi(port); err != nil {
-		return fmt.Errorf("incorrect port: %w", err)
-	}
-
 	if opts.S3Endpoint == "" {
 		return errors.New("s3 endpoint is required")
 	}

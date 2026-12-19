@@ -12,6 +12,7 @@ import (
 	"github.com/al-tokarev/gophprofile/internal/modules/avatar"
 	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
+	"github.com/minio/minio-go/v7"
 	"go.uber.org/zap"
 )
 
@@ -41,7 +42,7 @@ func New(repo Repository, s3 S3Client, l *zap.SugaredLogger) *Worker {
 func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	var e broker.AvatarUploadEvent
 	if err := json.Unmarshal(body, &e); err != nil {
-		return fmt.Errorf("%w: unmarshal upload event: %w", broker.ErrInvalidMessage, err)
+		return permanent(fmt.Errorf("unmarshal upload event: %w", err))
 	}
 
 	w.l.Infow("handle upload", "avatar_id", e.AvatarID)
@@ -49,7 +50,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	ava, err := w.repo.FindByID(ctx, e.AvatarID)
 	if err != nil {
 		if errors.Is(err, avatar.ErrNotFound) {
-			return fmt.Errorf("%w: find avatar: %w", broker.ErrInvalidMessage, err)
+			return permanent(fmt.Errorf("find avatar: %w", err))
 		}
 		return fmt.Errorf("find avatar: %w", err)
 	}
@@ -60,13 +61,22 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 
 	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusProcessing, nil); err != nil {
 		if errors.Is(err, avatar.ErrNotFound) {
-			return fmt.Errorf("%w: set processing: %w", broker.ErrInvalidMessage, err)
+			return permanent(fmt.Errorf("set processing: %w", err))
 		}
 		return fmt.Errorf("set processing: %w", err)
 	}
 
 	obj, err := w.s3.GetObject(ctx, ava.S3Key)
 	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			if uerr := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusFailed, nil); uerr != nil {
+				if errors.Is(uerr, avatar.ErrNotFound) {
+					return permanent(fmt.Errorf("set failed: %w", uerr))
+				}
+				return fmt.Errorf("set failed: %w", uerr)
+			}
+			return permanent(fmt.Errorf("get object %s: %w", ava.S3Key, err))
+		}
 		return fmt.Errorf("get object: %w", err)
 	}
 	defer obj.Close()
@@ -80,11 +90,11 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 	if err != nil {
 		if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusFailed, nil); err != nil {
 			if errors.Is(err, avatar.ErrNotFound) {
-				return fmt.Errorf("%w: set failed: %w", broker.ErrInvalidMessage, err)
+				return permanent(fmt.Errorf("set failed: %w", err))
 			}
 			return fmt.Errorf("set failed: %w", err)
 		}
-		return fmt.Errorf("%w: decode image: %w", broker.ErrInvalidMessage, err)
+		return permanent(fmt.Errorf("decode image: %w", err))
 	}
 
 	thumbs := make(map[string]string)
@@ -112,7 +122,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 
 	if err := w.repo.UpdateProcessingStatus(ctx, ava.ID, avatar.ProcessingStatusCompleted, thumbs); err != nil {
 		if errors.Is(err, avatar.ErrNotFound) {
-			return fmt.Errorf("%w: set completed: %w", broker.ErrInvalidMessage, err)
+			return permanent(fmt.Errorf("set completed: %w", err))
 		}
 		return fmt.Errorf("set completed: %w", err)
 	}
@@ -125,7 +135,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 func (w *Worker) HandleDeleteEvent(ctx context.Context, body []byte) error {
 	var e broker.AvatarDeleteEvent
 	if err := json.Unmarshal(body, &e); err != nil {
-		return fmt.Errorf("%w: unmarshal delete event: %w", broker.ErrInvalidMessage, err)
+		return permanent(fmt.Errorf("unmarshal delete event: %w", err))
 	}
 
 	var errs []error
@@ -141,4 +151,8 @@ func (w *Worker) HandleDeleteEvent(ctx context.Context, body []byte) error {
 
 	w.l.Infow("avatar files deleted", "avatar_id", e.AvatarID)
 	return nil
+}
+
+func permanent(err error) error {
+	return fmt.Errorf("%w: %w", broker.ErrPermanent, err)
 }

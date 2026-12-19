@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -46,6 +48,12 @@ func run() error {
 	cfg, err := config.NewConfig(os.Args[1:])
 	if err != nil {
 		return err
+	}
+
+	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
+		return fmt.Errorf("incorrect host: %w", err)
+	} else if _, err := strconv.Atoi(port); err != nil {
+		return fmt.Errorf("incorrect port: %w", err)
 	}
 
 	l, err := logger.NewLogger(cfg.AppENV)
