@@ -1,0 +1,116 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gophprofile
+      POSTGRES_PASSWORD: gophprofile
+      POSTGRES_DB: gophprofile
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gophprofile"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  silo:
+    image: pgsty/silo:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: siloadmin
+      MINIO_ROOT_PASSWORD: siloadmin
+      MINIO_LOG_LEVEL: debug
+    volumes:
+      - silo-data:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: gophprofile
+      RABBITMQ_DEFAULT_PASS: gophprofile
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  silo-init:
+    image: pgsty/silo:latest
+    depends_on:
+      silo:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mcli alias set local http://silo:9000 siloadmin siloadmin &&
+      mcli mb --ignore-existing local/avatars &&
+      echo 'Bucket avatars is ready'
+      "
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_DSN: "postgres://gophprofile:gophprofile@postgres:5432/gophprofile?sslmode=disable"
+      S3_ENDPOINT: "http://silo:9000"
+      S3_BUCKET: "avatars"
+      S3_ACCESS_KEY_ID: "siloadmin"
+      S3_SECRET_ACCESS_KEY: "siloadmin"
+      S3_USE_SSL: "false"
+      RABBIT_URL: "amqp://gophprofile:gophprofile@rabbitmq:5672/"
+      HTTP_ADDR: ":8080"
+      MAX_UPLOAD_BYTE_SIZE: "10485760"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      silo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      silo-init:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["/app/worker"]
+    environment:
+      DATABASE_DSN: "postgres://gophprofile:gophprofile@postgres:5432/gophprofile?sslmode=disable"
+      S3_ENDPOINT: "http://silo:9000"
+      S3_BUCKET: "avatars"
+      S3_ACCESS_KEY_ID: "siloadmin"
+      S3_SECRET_ACCESS_KEY: "siloadmin"
+      S3_USE_SSL: "false"
+      RABBIT_URL: "amqp://gophprofile:gophprofile@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      silo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      silo-init:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  silo-data:
+  rabbitmq-data:
