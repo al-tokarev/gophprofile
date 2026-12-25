@@ -4,30 +4,37 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 )
 
 // Options содержит параметры конфигурации приложения.
 type Options struct {
-	AppENV            string
-	HTTPAddr          string
-	DatabaseDSN       string
-	MaxUploadByteSize int64
-	S3Endpoint        string
-	S3Bucket          string
-	S3Region          string
-	S3AccessKeyID     string
-	S3SecretAccessKey string
-	RabbitURL         string
+	AppENV              string
+	HTTPAddr            string
+	DatabaseDSN         string
+	MaxUploadByteSize   int64
+	S3Endpoint          string
+	S3Bucket            string
+	S3Region            string
+	S3AccessKeyID       string
+	S3SecretAccessKey   string
+	RabbitURL           string
+	OTLPLogsEndpoint    string
+	OTLPMetricsEndpoint string
+	OTLPTracesEndpoint  string
 }
 
 // NewConfig загружает конфигурацию из ENV и флагов.
 // Приоритет: флаги > ENV > значения по умолчанию.
 func NewConfig(args []string) (*Options, error) {
 	opts := &Options{
-		AppENV:   "development",
-		HTTPAddr: "localhost:8080",
+		AppENV:              "development",
+		HTTPAddr:            "localhost:8080",
+		OTLPLogsEndpoint:    "localhost:4317",
+		OTLPTracesEndpoint:  "localhost:4317",
+		OTLPMetricsEndpoint: "localhost:4318",
 	}
 
 	if err := loadFromEnv(opts); err != nil {
@@ -79,12 +86,21 @@ func loadFromEnv(opts *Options) error {
 	if v, ok := os.LookupEnv("RABBIT_URL"); ok {
 		opts.RabbitURL = v
 	}
+	if v, ok := os.LookupEnv("OTLP_LOGS_ENDPOINT"); ok {
+		opts.OTLPLogsEndpoint = v
+	}
+	if v, ok := os.LookupEnv("OTLP_METRICS_ENDPOINT"); ok {
+		opts.OTLPMetricsEndpoint = v
+	}
+	if v, ok := os.LookupEnv("OTLP_TRACES_ENDPOINT"); ok {
+		opts.OTLPTracesEndpoint = v
+	}
 
 	return nil
 }
 
 func parseFlags(opts *Options, args []string) error {
-	fs := flag.NewFlagSet("gophkeeper", flag.ContinueOnError)
+	fs := flag.NewFlagSet("gophprofile", flag.ContinueOnError)
 	fs.StringVar(&opts.HTTPAddr, "a", opts.HTTPAddr, "HTTP server address")
 	fs.StringVar(&opts.DatabaseDSN, "d", opts.DatabaseDSN, "Postgres DSN")
 	return fs.Parse(args)
@@ -108,6 +124,24 @@ func (opts *Options) validate() error {
 	}
 	if opts.RabbitURL == "" {
 		return errors.New("rabbit URL is required")
+	}
+
+	if _, port, err := net.SplitHostPort(opts.OTLPLogsEndpoint); err != nil {
+		return fmt.Errorf("incorrect host: %w", err)
+	} else if _, err := strconv.Atoi(port); err != nil {
+		return fmt.Errorf("incorrect port: %w", err)
+	}
+
+	if _, port, err := net.SplitHostPort(opts.OTLPMetricsEndpoint); err != nil {
+		return fmt.Errorf("incorrect host: %w", err)
+	} else if _, err := strconv.Atoi(port); err != nil {
+		return fmt.Errorf("incorrect port: %w", err)
+	}
+
+	if _, port, err := net.SplitHostPort(opts.OTLPTracesEndpoint); err != nil {
+		return fmt.Errorf("incorrect host: %w", err)
+	} else if _, err := strconv.Atoi(port); err != nil {
+		return fmt.Errorf("incorrect port: %w", err)
 	}
 
 	return nil

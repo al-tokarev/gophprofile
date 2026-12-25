@@ -3,6 +3,7 @@ package avatartransport
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/al-tokarev/gophprofile/internal/modules/avatar"
@@ -40,6 +41,6 @@ func (h *AvatarHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "max-age=86400")
 
 	if _, err := io.Copy(w, body); err != nil {
-		h.l.Errorw("copy file to response", "error", err)
+		slog.ErrorContext(r.Context(), "copy file to response", "error", err)
 	}
 }

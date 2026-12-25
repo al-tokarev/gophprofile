@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
 
 // fakeRepo — фейковая реализация Repository для тестов.
@@ -270,7 +269,7 @@ func TestHandleUploadEvent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w := New(tt.repo, tt.s3, zap.NewNop().Sugar())
+			w := New(tt.repo, tt.s3)
 			err := w.HandleUploadEvent(context.Background(), tt.body)
 
 			if tt.wantErr {

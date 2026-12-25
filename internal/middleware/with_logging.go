@@ -1,10 +1,9 @@
 package middleware
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
-
-	"go.uber.org/zap"
 )
 
 type responseData struct {
@@ -31,7 +30,7 @@ func (r *loggingResponseWriter) WriteHeader(statusCode int) {
 }
 
 // WithLogging - middleware для логгирования результатов запросов
-func WithLogging(logger *zap.SugaredLogger) func(http.Handler) http.Handler {
+func WithLogging() func(http.Handler) http.Handler {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			timeNow := time.Now()
@@ -47,7 +46,7 @@ func WithLogging(logger *zap.SugaredLogger) func(http.Handler) http.Handler {
 			h.ServeHTTP(&lw, r)
 
 			duration := time.Since(timeNow)
-			logger.Infow("Request is finish",
+			slog.InfoContext(r.Context(), "Request is finish",
 				"uri", uri,
 				"method", method,
 				"duration", duration,

@@ -2,6 +2,7 @@ package avatartransport
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 func (h *AvatarHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := r.Header.Get("X-User-ID")
 	if strings.TrimSpace(userID) == "" {
-		h.l.Debugw("upload: missing user id")
+		slog.DebugContext(r.Context(), "upload: missing user id")
 		transport.RespondJSON(w, http.StatusForbidden, map[string]string{
 			"error":   "Forbidden",
 			"details": "X-User-ID header is required",
@@ -49,7 +50,7 @@ func (h *AvatarHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	file, header, err := r.FormFile("image")
 	if err != nil {
-		h.l.Debugw("upload: form file missing", "user_id", userID, "error", err)
+		slog.DebugContext(r.Context(), "upload: form file missing", "user_id", userID, "error", err)
 		transport.RespondJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "file field is required",
 		})
@@ -75,7 +76,7 @@ func (h *AvatarHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	avatar, err := h.s.Create(r.Context(), uploadInput)
 	if err != nil {
-		h.l.Errorw("upload: create failed", "user_id", userID, "error", err)
+		slog.ErrorContext(r.Context(), "upload: create failed", "user_id", userID, "error", err)
 		transport.RespondJSON(w, http.StatusInternalServerError, map[string]any{
 			"error": "internal error",
 		})
