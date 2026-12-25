@@ -4,15 +4,17 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/al-tokarev/gophprofile/internal/broker"
 	"github.com/al-tokarev/gophprofile/internal/config"
 	"github.com/al-tokarev/gophprofile/internal/database"
-	"github.com/al-tokarev/gophprofile/internal/logger"
 	avatarrepository "github.com/al-tokarev/gophprofile/internal/modules/avatar/repository"
+	"github.com/al-tokarev/gophprofile/internal/observability"
 	"github.com/al-tokarev/gophprofile/internal/s3"
 	"github.com/al-tokarev/gophprofile/internal/worker"
 	"github.com/joho/godotenv"
@@ -36,10 +38,17 @@ func run() error {
 		return err
 	}
 
-	l, err := logger.NewLogger(cfg.AppENV)
+	shutdown, err := observability.Init(context.Background(), cfg, "gophprofile-worker")
 	if err != nil {
-		return err
+		return fmt.Errorf("init observability: %w", err)
 	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdown(shutdownCtx); err != nil {
+			slog.Error("observability shutdown failed", "error", err)
+		}
+	}()
 
 	db, err := database.NewPool(cfg.DatabaseDSN)
 	if err != nil {
@@ -54,13 +63,13 @@ func run() error {
 
 	repo := avatarrepository.NewRepository(db)
 
-	br, err := broker.NewRabbitMQ(cfg.RabbitURL, l)
+	br, err := broker.NewRabbitMQ(cfg.RabbitURL)
 	if err != nil {
 		return fmt.Errorf("rabbitmq: %w", err)
 	}
 	defer br.Close()
 
-	w := worker.New(repo, s3m, l)
+	w := worker.New(repo, s3m)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -74,12 +83,12 @@ func run() error {
 		return br.Consume(gctx, "avatar.delete", w.HandleDeleteEvent)
 	})
 
-	l.Infow("worker started", "queues", []string{"avatar.uploaded", "avatar.delete"})
+	slog.Info("worker started", "queues", []string{"avatar.uploaded", "avatar.delete"})
 
 	if err := g.Wait(); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
 
-	l.Infow("worker stopped gracefully")
+	slog.Info("worker stopped gracefully")
 	return nil
 }

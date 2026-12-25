@@ -5,21 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
-	"go.uber.org/zap"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
+
+var tracer = otel.Tracer("gophprofile-broker")
 
 // RabbitMQ — обёртка над подключением и каналом
 type RabbitMQ struct {
 	conn *amqp.Connection
 	ch   *amqp.Channel
-	l    *zap.SugaredLogger
 }
 
 // NewRabbitMQ подключается к RabbitMQ и объявляет exchange/очереди.
-func NewRabbitMQ(url string, l *zap.SugaredLogger) (*RabbitMQ, error) {
+func NewRabbitMQ(url string) (*RabbitMQ, error) {
 	conn, err := amqp.Dial(url)
 	if err != nil {
 		return nil, fmt.Errorf("dial rabbitmq: %w", err)
@@ -59,27 +64,46 @@ func NewRabbitMQ(url string, l *zap.SugaredLogger) (*RabbitMQ, error) {
 		return nil, fmt.Errorf("bind delete queue: %w", err)
 	}
 
-	return &RabbitMQ{conn: conn, ch: ch, l: l}, nil
+	return &RabbitMQ{conn: conn, ch: ch}, nil
 }
 
 // Publish отправляет событие в exchange.
 func (r *RabbitMQ) Publish(ctx context.Context, routingKey string, event any) error {
+	ctx, span := tracer.Start(ctx, "rabbitmq.publish",
+		trace.WithAttributes(
+			attribute.String("messaging.system", "rabbitmq"),
+			attribute.String("messaging.destination", routingKey),
+		),
+	)
+	defer span.End()
+
 	body, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("marshal event: %w", err)
 	}
-	return r.ch.PublishWithContext(ctx,
-		"avatars.exchange",
-		routingKey,
-		false,
-		false,
+
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	headers := amqp.Table{}
+	for k, v := range carrier {
+		headers[k] = v
+	}
+
+	err = r.ch.PublishWithContext(ctx,
+		"avatars.exchange", routingKey, false, false,
 		amqp.Publishing{
 			ContentType:  "application/json",
 			DeliveryMode: amqp.Persistent,
 			Timestamp:    time.Now(),
 			Body:         body,
+			Headers:      headers,
 		},
 	)
+	if err != nil {
+		span.RecordError(err)
+		return fmt.Errorf("publish: %w", err)
+	}
+	return nil
 }
 
 // Consume запускает цикл чтения очереди с ручным ack.
@@ -111,8 +135,27 @@ func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(conte
 				}
 				return fmt.Errorf("consume %s: channel closed unexpectedly", queue)
 			}
-			if err := handler(ctx, msg.Body); err != nil {
-				r.l.Errorw("handle message failed", "queue", queue, "error", err)
+
+			carrier := propagation.MapCarrier{}
+			for k, v := range msg.Headers {
+				if s, ok := v.(string); ok {
+					carrier[k] = s
+				}
+			}
+			msgCtx := otel.GetTextMapPropagator().Extract(ctx, carrier)
+
+			msgCtx, span := tracer.Start(msgCtx, "rabbitmq.consume",
+				trace.WithAttributes(
+					attribute.String("messaging.system", "rabbitmq"),
+					attribute.String("messaging.destination", queue),
+				),
+			)
+
+			err := handler(msgCtx, msg.Body)
+			span.End()
+
+			if err != nil {
+				slog.Error("handle message failed", "queue", queue, "error", err)
 				if errors.Is(err, ErrPermanent) {
 					_ = msg.Nack(false, false)
 					continue
@@ -129,6 +172,20 @@ func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(conte
 func (r *RabbitMQ) Close() {
 	_ = r.ch.Close()
 	_ = r.conn.Close()
+}
+
+func (r *RabbitMQ) QueueLength(queue string) (int, error) {
+	ch, err := r.conn.Channel()
+	if err != nil {
+		return 0, err
+	}
+	defer ch.Close()
+
+	q, err := ch.QueueDeclarePassive(queue, true, false, false, false, nil)
+	if err != nil {
+		return 0, err
+	}
+	return q.Messages, nil
 }
 
 func (r *RabbitMQ) Ping(ctx context.Context) error {

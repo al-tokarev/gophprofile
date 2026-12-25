@@ -18,7 +18,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
-	"go.uber.org/zap"
 )
 
 func newHandler(t *testing.T) (*AvatarHandler, *mocks.MockAvatarRepository, *mocks.MockS3Manager, *mocks.MockEventPublisher) {
@@ -27,8 +26,8 @@ func newHandler(t *testing.T) (*AvatarHandler, *mocks.MockAvatarRepository, *moc
 	mockRepo := mocks.NewMockAvatarRepository(ctrl)
 	mockS3 := mocks.NewMockS3Manager(ctrl)
 	mockPub := mocks.NewMockEventPublisher(ctrl)
-	svc := avatarservice.NewService(mockRepo, mockS3, mockPub, zap.NewNop().Sugar())
-	h := NewHandler(svc, zap.NewNop().Sugar(), 10<<20)
+	svc := avatarservice.NewService(mockRepo, mockS3, mockPub)
+	h := NewHandler(svc, 10<<20)
 	return h, mockRepo, mockS3, mockPub
 }
 

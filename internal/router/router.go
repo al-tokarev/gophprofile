@@ -6,14 +6,14 @@ import (
 	"github.com/al-tokarev/gophprofile/internal/handler"
 	"github.com/al-tokarev/gophprofile/internal/middleware"
 	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // NewRouter возвращает необходимый handler по полученному маршруту
-func NewRouter(h *handler.Handler, l *zap.SugaredLogger) http.Handler {
+func NewRouter(h *handler.Handler) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(middleware.WithLogging(l))
+	r.Use(middleware.WithLogging())
 
 	r.Get("/web/upload", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "web/static/index.html")
@@ -28,5 +28,5 @@ func NewRouter(h *handler.Handler, l *zap.SugaredLogger) http.Handler {
 
 	r.Get("/health", h.Health.Check)
 
-	return r
+	return otelhttp.NewHandler(r, "gophprofile-server")
 }
