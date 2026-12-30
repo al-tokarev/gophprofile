@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -52,23 +50,14 @@ func run() error {
 		return err
 	}
 
-	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
-		return fmt.Errorf("incorrect host: %w", err)
-	} else if _, err := strconv.Atoi(port); err != nil {
-		return fmt.Errorf("incorrect port: %w", err)
+	if err := config.ValidateHostPort(cfg.HTTPAddr, "HTTP addr"); err != nil {
+		return err
 	}
 
-	shutdown, err := observability.Init(context.Background(), cfg, "gophprofile-server")
+	logger, mtrcs, shutdownObservability, err := observability.Init(context.Background(), cfg, "gophprofile-server")
 	if err != nil {
 		return fmt.Errorf("init observability: %w", err)
 	}
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := shutdown(shutdownCtx); err != nil {
-			slog.Error("observability shutdown failed", "error", err)
-		}
-	}()
 
 	if err := runMigrations(cfg.DatabaseDSN); err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
@@ -85,23 +74,23 @@ func run() error {
 		return fmt.Errorf("s3: %w", err)
 	}
 
-	br, err := broker.NewRabbitMQ(cfg.RabbitURL)
+	br, err := broker.NewRabbitMQ(cfg.RabbitURL, logger)
 	if err != nil {
 		return fmt.Errorf("rabbitmq: %w", err)
 	}
 	defer br.Close()
 
-	if err := metrics.RegisterInfraMetrics(db, br); err != nil {
+	if err := metrics.RegisterInfraMetrics(db, br, logger); err != nil {
 		return fmt.Errorf("register infra metrics: %w", err)
 	}
 
 	avatarRepository := avatarrepository.NewRepository(db)
-	avatarService := avatarservice.NewService(avatarRepository, s3manager, br)
-	avatarHandler := avatartransport.NewHandler(avatarService, cfg.MaxUploadByteSize)
+	avatarService := avatarservice.NewService(avatarRepository, s3manager, br, mtrcs, logger)
+	avatarHandler := avatartransport.NewHandler(avatarService, cfg.MaxUploadByteSize, logger)
 
 	healthHandler := transport.NewHealthHandler(db, s3manager, br)
 
-	h := router.NewRouter(handler.NewHandler(avatarHandler, healthHandler))
+	h := router.NewRouter(handler.NewHandler(avatarHandler, healthHandler), logger)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -142,6 +131,13 @@ func run() error {
 		return fmt.Errorf("server shutdown: %w", err)
 	}
 	slog.Info("Server stopped gracefully")
+
+	obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer obsCancel()
+	if err := shutdownObservability(obsShutdownCtx); err != nil {
+		slog.Error("observability shutdown failed", "error", err)
+	}
+
 	return nil
 }
 

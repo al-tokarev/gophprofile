@@ -62,7 +62,7 @@ services:
       "
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:latest
+    image: otel/opentelemetry-collector-contrib:0.167.0
     command: ["--config=/etc/otel-collector-config.yml"]
     volumes:
       - ./otel-collector-config.yml:/etc/otel-collector-config.yml
@@ -75,7 +75,7 @@ services:
       - loki
 
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/all-in-one:1.76.0
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     ports:
@@ -86,7 +86,7 @@ services:
       - "4317"
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - promdata:/prometheus
@@ -96,19 +96,21 @@ services:
       - otel-collector
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD: admin
     ports:
       - "3000:3000"
     volumes:
       - grafanadata:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
     depends_on:
       - prometheus
       - loki
 
   loki:
-    image: grafana/loki:latest
+    image: grafana/loki:3.6.24
     command: ["-config.file=/etc/loki/loki-config.yml"]
     volumes:
       - ./loki-config.yml:/etc/loki/loki-config.yml
@@ -120,7 +122,6 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
-      APP_ENV: "production"
       DATABASE_DSN: "postgres://gophprofile:gophprofile@postgres:5432/gophprofile?sslmode=disable"
       S3_ENDPOINT: "http://silo:9000"
       S3_BUCKET: "avatars"
@@ -133,6 +134,7 @@ services:
       OTLP_LOGS_ENDPOINT: "otel-collector:4317"
       OTLP_TRACES_ENDPOINT: "otel-collector:4317"
       OTLP_METRICS_ENDPOINT: "otel-collector:4318"
+      TRACE_SAMPLING_RATIO: "0.1"
     ports:
       - "8080:8080"
     depends_on:
@@ -153,7 +155,6 @@ services:
       dockerfile: Dockerfile
     entrypoint: ["/app/worker"]
     environment:
-      APP_ENV: "production"
       DATABASE_DSN: "postgres://gophprofile:gophprofile@postgres:5432/gophprofile?sslmode=disable"
       S3_ENDPOINT: "http://silo:9000"
       S3_BUCKET: "avatars"
@@ -164,6 +165,7 @@ services:
       OTLP_LOGS_ENDPOINT: "otel-collector:4317"
       OTLP_TRACES_ENDPOINT: "otel-collector:4317"
       OTLP_METRICS_ENDPOINT: "otel-collector:4318"
+      TRACE_SAMPLING_RATIO: "0.1"
     depends_on:
       postgres:
         condition: service_healthy

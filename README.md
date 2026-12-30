@@ -70,7 +70,6 @@ curl -i -X DELETE http://localhost:8080/api/v1/avatars/<id> -H "X-User-ID: user1
 
 | Переменная | Описание |
 |---|---|
-| `APP_ENV` | режим логгера: `production` (по умолчанию `development`) |
 | `DATABASE_DSN` | DSN PostgreSQL |
 | `S3_ENDPOINT` | `http://silo:9000` |
 | `S3_BUCKET` | `avatars` |
@@ -79,9 +78,10 @@ curl -i -X DELETE http://localhost:8080/api/v1/avatars/<id> -H "X-User-ID: user1
 | `RABBIT_URL` | `amqp://gophprofile:gophprofile@rabbitmq:5672/` |
 | `HTTP_ADDR` | адрес HTTP-сервера; обязателен для server и worker (используется в валидации конфига) |
 | `MAX_UPLOAD_BYTE_SIZE` | `10485760` (10 MiB) |
-| `OTLP_LOGS_ENDPOINT` | 	otel-collector:4317 (gRPC) |
+| `OTLP_LOGS_ENDPOINT` | otel-collector:4317 (gRPC) |
 | `OTLP_TRACES_ENDPOINT` | otel-collector:4317 (gRPC) |
 | `OTLP_METRICS_ENDPOINT` | otel-collector:4318 (HTTP) |
+| `TRACE_SAMPLING_RATIO` | доля сэмплируемых трейсов, по умолчанию 1.0 (всё); в Docker — 0.1 |
 
 ## Наблюдаемость
 
@@ -98,7 +98,7 @@ curl -i -X DELETE http://localhost:8080/api/v1/avatars/<id> -H "X-User-ID: user1
 
 ### Метрики
 
-- Бизнес: `avatars_uploads_total{status}`, `avatars_upload_duration_seconds{status}`, `avatars_storage_bytes{user_id}`.
+- Бизнес: `avatars_uploads_total{status}`, `avatars_upload_duration_seconds{status}`, `avatars_storage_bytes`.
 - HTTP: `http_server_request_duration_seconds{http_method,http_route,http_response_status_code}` (автоматически `otelhttp`).
 - Инфраструктурные: `db_connections{state}`, `rabbitmq_queue_messages{queue}`.
 
@@ -110,7 +110,12 @@ curl -s http://localhost:8889/metrics | grep avatars_
 
 ### Логи
 
-`slog` (JSON) → `otelslog` → Collector → Loki. `trace_id` в логах совпадает с `trace_id` в Jaeger (корреляция логов и трейсов).
+`slog` → `otelslog` → Collector → Loki (native OTLP ingestion, не JSON в теле).
+
+В Loki:
+- **тело лога** — только текст сообщения (`Request is finish`, `worker started`, `handle upload`);
+- **index labels** — `service_name`, `severity_text`;
+- **structured metadata** — `trace_id`, `span_id`, `flags` и атрибуты (`method`, `uri`, `status_code`, `duration`, `queue` и т.д.).
 
 ### Трейсы
 

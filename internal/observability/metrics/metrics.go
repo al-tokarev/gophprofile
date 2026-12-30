@@ -9,51 +9,39 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-var (
+type Metrics struct {
 	uploadsTotal   metric.Int64Counter
 	uploadDuration metric.Float64Histogram
-	storageUsage   metric.Int64UpDownCounter
-)
+}
 
-func InitMetrics(serviceName string) error {
+func InitMetrics(serviceName string) (*Metrics, error) {
 	meter := otel.Meter(serviceName)
 
+	m := &Metrics{}
 	var err error
 
-	uploadsTotal, err = meter.Int64Counter("avatars_uploads_total",
+	m.uploadsTotal, err = meter.Int64Counter("avatars_uploads_total",
 		metric.WithDescription("Total number of avatar uploads"),
 	)
 	if err != nil {
-		return fmt.Errorf("uploadsTotal: %w", err)
+		return nil, fmt.Errorf("uploadsTotal: %w", err)
 	}
 
-	uploadDuration, err = meter.Float64Histogram("avatars_upload_duration_seconds",
+	m.uploadDuration, err = meter.Float64Histogram("avatars_upload_duration_seconds",
 		metric.WithDescription("Avatar upload duration"),
+		metric.WithExplicitBucketBoundaries(
+			0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
+		),
 	)
 	if err != nil {
-		return fmt.Errorf("uploadDuration: %w", err)
+		return nil, fmt.Errorf("uploadDuration: %w", err)
 	}
 
-	storageUsage, err = meter.Int64UpDownCounter("avatars_storage_bytes",
-		metric.WithDescription("Total storage used by avatars"),
-	)
-	if err != nil {
-		return fmt.Errorf("storageUsage: %w", err)
-	}
-
-	return nil
+	return m, nil
 }
 
-func RecordUpload(ctx context.Context, status string, durationSeconds float64) {
+func (m *Metrics) RecordUpload(ctx context.Context, status string, durationSeconds float64) {
 	attrs := metric.WithAttributes(attribute.String("status", status))
-	uploadsTotal.Add(ctx, 1, attrs)
-	uploadDuration.Record(ctx, durationSeconds, attrs)
-}
-
-func AddStorage(ctx context.Context, size int64, userID string) {
-	storageUsage.Add(ctx, size, metric.WithAttributes(attribute.String("user_id", userID)))
-}
-
-func SubStorage(ctx context.Context, size int64, userID string) {
-	storageUsage.Add(ctx, -size, metric.WithAttributes(attribute.String("user_id", userID)))
+	m.uploadsTotal.Add(ctx, 1, attrs)
+	m.uploadDuration.Record(ctx, durationSeconds, attrs)
 }

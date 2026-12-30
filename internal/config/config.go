@@ -11,7 +11,6 @@ import (
 
 // Options содержит параметры конфигурации приложения.
 type Options struct {
-	AppENV              string
 	HTTPAddr            string
 	DatabaseDSN         string
 	MaxUploadByteSize   int64
@@ -24,13 +23,13 @@ type Options struct {
 	OTLPLogsEndpoint    string
 	OTLPMetricsEndpoint string
 	OTLPTracesEndpoint  string
+	SamplingRatio       float64
 }
 
 // NewConfig загружает конфигурацию из ENV и флагов.
 // Приоритет: флаги > ENV > значения по умолчанию.
 func NewConfig(args []string) (*Options, error) {
 	opts := &Options{
-		AppENV:              "development",
 		HTTPAddr:            "localhost:8080",
 		OTLPLogsEndpoint:    "localhost:4317",
 		OTLPTracesEndpoint:  "localhost:4317",
@@ -52,9 +51,6 @@ func NewConfig(args []string) (*Options, error) {
 }
 
 func loadFromEnv(opts *Options) error {
-	if v, ok := os.LookupEnv("APP_ENV"); ok {
-		opts.AppENV = v
-	}
 	if v, ok := os.LookupEnv("HTTP_ADDR"); ok {
 		opts.HTTPAddr = v
 	}
@@ -95,6 +91,15 @@ func loadFromEnv(opts *Options) error {
 	if v, ok := os.LookupEnv("OTLP_TRACES_ENDPOINT"); ok {
 		opts.OTLPTracesEndpoint = v
 	}
+	if v, ok := os.LookupEnv("TRACE_SAMPLING_RATIO"); ok {
+		r, err := strconv.ParseFloat(v, 64)
+		if err != nil || r < 0 || r > 1 {
+			return fmt.Errorf("invalid TRACE_SAMPLING_RATIO: %v", v)
+		}
+		opts.SamplingRatio = r
+	} else {
+		opts.SamplingRatio = 1.0
+	}
 
 	return nil
 }
@@ -126,22 +131,24 @@ func (opts *Options) validate() error {
 		return errors.New("rabbit URL is required")
 	}
 
-	if _, port, err := net.SplitHostPort(opts.OTLPLogsEndpoint); err != nil {
-		return fmt.Errorf("incorrect host: %w", err)
-	} else if _, err := strconv.Atoi(port); err != nil {
-		return fmt.Errorf("incorrect port: %w", err)
+	if err := ValidateHostPort(opts.OTLPLogsEndpoint, "OTLPLogs"); err != nil {
+		return err
+	}
+	if err := ValidateHostPort(opts.OTLPMetricsEndpoint, "OTLPMetrics"); err != nil {
+		return err
+	}
+	if err := ValidateHostPort(opts.OTLPTracesEndpoint, "OTLPTraces"); err != nil {
+		return err
 	}
 
-	if _, port, err := net.SplitHostPort(opts.OTLPMetricsEndpoint); err != nil {
-		return fmt.Errorf("incorrect host: %w", err)
-	} else if _, err := strconv.Atoi(port); err != nil {
-		return fmt.Errorf("incorrect port: %w", err)
-	}
+	return nil
+}
 
-	if _, port, err := net.SplitHostPort(opts.OTLPTracesEndpoint); err != nil {
-		return fmt.Errorf("incorrect host: %w", err)
+func ValidateHostPort(addr string, cfgName string) error {
+	if _, port, err := net.SplitHostPort(addr); err != nil {
+		return fmt.Errorf("incorrect %s host: %w", cfgName, err)
 	} else if _, err := strconv.Atoi(port); err != nil {
-		return fmt.Errorf("incorrect port: %w", err)
+		return fmt.Errorf("incorrect %s port: %w", cfgName, err)
 	}
 
 	return nil

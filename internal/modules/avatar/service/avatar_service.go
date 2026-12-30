@@ -31,13 +31,17 @@ type AvatarService struct {
 	repo      AvatarRepository
 	s3manager S3Manager
 	broker    EventPublisher
+	mtrcs     *metrics.Metrics
+	logger    *slog.Logger
 }
 
-func NewService(repo AvatarRepository, s3manager S3Manager, broker EventPublisher) *AvatarService {
+func NewService(repo AvatarRepository, s3manager S3Manager, broker EventPublisher, mtrcs *metrics.Metrics, logger *slog.Logger) *AvatarService {
 	return &AvatarService{
 		repo:      repo,
 		s3manager: s3manager,
 		broker:    broker,
+		mtrcs:     mtrcs,
+		logger:    logger,
 	}
 }
 
@@ -45,7 +49,7 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 	start := time.Now()
 	status := "ok"
 	defer func() {
-		metrics.RecordUpload(ctx, status, time.Since(start).Seconds())
+		s.mtrcs.RecordUpload(ctx, status, time.Since(start).Seconds())
 	}()
 
 	avatarID := uuid.New()
@@ -72,7 +76,7 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 	if err != nil {
 		status = "fail"
 		if delErr := s.s3manager.DeleteObject(ctx, a.S3Key); delErr != nil {
-			slog.ErrorContext(ctx, "compensate delete object failed",
+			s.logger.ErrorContext(ctx, "compensate delete object failed",
 				"avatar_id", a.ID,
 				"s3_key", a.S3Key,
 				"error", delErr,
@@ -80,14 +84,13 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 		}
 		return nil, fmt.Errorf("by create: %w", err)
 	}
-	metrics.AddStorage(ctx, createdA.SizeBytes, createdA.UserID)
 
 	if err := s.broker.Publish(ctx, "avatar.uploaded", broker.AvatarUploadEvent{
 		AvatarID: createdA.ID,
 		UserID:   createdA.UserID,
 		S3Key:    createdA.S3Key,
 	}); err != nil {
-		slog.ErrorContext(ctx, "publish upload event failed", "avatar_id", createdA.ID, "error", err)
+		s.logger.ErrorContext(ctx, "publish upload event failed", "avatar_id", createdA.ID, "error", err)
 	}
 
 	return createdA, nil
@@ -135,8 +138,6 @@ func (s *AvatarService) DeleteByID(ctx context.Context, id uuid.UUID, userID str
 		return nil, err
 	}
 
-	metrics.SubStorage(ctx, ava.SizeBytes, ava.UserID)
-
 	keys := []string{ava.S3Key}
 	for _, k := range ava.ThumbnailS3Keys {
 		keys = append(keys, k)
@@ -146,7 +147,7 @@ func (s *AvatarService) DeleteByID(ctx context.Context, id uuid.UUID, userID str
 		AvatarID: ava.ID,
 		S3Keys:   keys,
 	}); err != nil {
-		slog.ErrorContext(ctx, "publish delete event failed", "avatar_id", ava.ID, "error", err)
+		s.logger.ErrorContext(ctx, "publish delete event failed", "avatar_id", ava.ID, "error", err)
 	}
 
 	return ava, nil
@@ -158,8 +159,6 @@ func (s *AvatarService) DeleteByUserID(ctx context.Context, userID string) (*ava
 		return nil, err
 	}
 
-	metrics.SubStorage(ctx, ava.SizeBytes, ava.UserID)
-
 	keys := []string{ava.S3Key}
 	for _, k := range ava.ThumbnailS3Keys {
 		keys = append(keys, k)
@@ -169,7 +168,7 @@ func (s *AvatarService) DeleteByUserID(ctx context.Context, userID string) (*ava
 		AvatarID: ava.ID,
 		S3Keys:   keys,
 	}); err != nil {
-		slog.ErrorContext(ctx, "publish delete event failed", "avatar_id", ava.ID, "error", err)
+		s.logger.ErrorContext(ctx, "publish delete event failed", "avatar_id", ava.ID, "error", err)
 	}
 
 	return ava, nil

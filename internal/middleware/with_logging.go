@@ -30,7 +30,7 @@ func (r *loggingResponseWriter) WriteHeader(statusCode int) {
 }
 
 // WithLogging - middleware для логгирования результатов запросов
-func WithLogging() func(http.Handler) http.Handler {
+func WithLogging(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			timeNow := time.Now()
@@ -46,7 +46,7 @@ func WithLogging() func(http.Handler) http.Handler {
 			h.ServeHTTP(&lw, r)
 
 			duration := time.Since(timeNow)
-			slog.InfoContext(r.Context(), "Request is finish",
+			logger.InfoContext(r.Context(), "Request is finish",
 				"uri", uri,
 				"method", method,
 				"duration", duration,

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/al-tokarev/gophprofile/internal/modules/avatar"
 	avatarservice "github.com/al-tokarev/gophprofile/internal/modules/avatar/service"
 	"github.com/al-tokarev/gophprofile/internal/modules/avatar/service/mocks"
+	"github.com/al-tokarev/gophprofile/internal/observability/metrics"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -26,8 +28,14 @@ func newHandler(t *testing.T) (*AvatarHandler, *mocks.MockAvatarRepository, *moc
 	mockRepo := mocks.NewMockAvatarRepository(ctrl)
 	mockS3 := mocks.NewMockS3Manager(ctrl)
 	mockPub := mocks.NewMockEventPublisher(ctrl)
-	svc := avatarservice.NewService(mockRepo, mockS3, mockPub)
-	h := NewHandler(svc, 10<<20)
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	mtrcs, err := metrics.InitMetrics("test")
+	require.NoError(t, err)
+
+	svc := avatarservice.NewService(mockRepo, mockS3, mockPub, mtrcs, logger)
+	h := NewHandler(svc, 10<<20, logger)
 	return h, mockRepo, mockS3, mockPub
 }
 

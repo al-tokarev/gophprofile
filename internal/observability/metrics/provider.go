@@ -38,7 +38,7 @@ func InitMeterProvider(ctx context.Context, endpoint string, serviceName string)
 		metric.WithReader(
 			metric.NewPeriodicReader(
 				exporter,
-				metric.WithInterval(2*time.Second),
+				metric.WithInterval(60*time.Second),
 			),
 		),
 	)

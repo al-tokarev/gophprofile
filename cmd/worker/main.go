@@ -38,17 +38,10 @@ func run() error {
 		return err
 	}
 
-	shutdown, err := observability.Init(context.Background(), cfg, "gophprofile-worker")
+	logger, _, shutdownObservability, err := observability.Init(context.Background(), cfg, "gophprofile-server")
 	if err != nil {
 		return fmt.Errorf("init observability: %w", err)
 	}
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := shutdown(shutdownCtx); err != nil {
-			slog.Error("observability shutdown failed", "error", err)
-		}
-	}()
 
 	db, err := database.NewPool(cfg.DatabaseDSN)
 	if err != nil {
@@ -63,13 +56,13 @@ func run() error {
 
 	repo := avatarrepository.NewRepository(db)
 
-	br, err := broker.NewRabbitMQ(cfg.RabbitURL)
+	br, err := broker.NewRabbitMQ(cfg.RabbitURL, logger)
 	if err != nil {
 		return fmt.Errorf("rabbitmq: %w", err)
 	}
 	defer br.Close()
 
-	w := worker.New(repo, s3m)
+	w := worker.New(repo, s3m, logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -87,6 +80,12 @@ func run() error {
 
 	if err := g.Wait(); err != nil {
 		return fmt.Errorf("worker: %w", err)
+	}
+
+	obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer obsCancel()
+	if err := shutdownObservability(obsShutdownCtx); err != nil {
+		slog.Error("observability shutdown failed", "error", err)
 	}
 
 	slog.Info("worker stopped gracefully")

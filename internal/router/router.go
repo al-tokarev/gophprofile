@@ -1,6 +1,7 @@
 package router
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/al-tokarev/gophprofile/internal/handler"
@@ -10,10 +11,10 @@ import (
 )
 
 // NewRouter возвращает необходимый handler по полученному маршруту
-func NewRouter(h *handler.Handler) http.Handler {
+func NewRouter(h *handler.Handler, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(middleware.WithLogging())
+	r.Use(middleware.WithLogging(logger))
 
 	r.Get("/web/upload", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "web/static/index.html")
@@ -28,5 +29,9 @@ func NewRouter(h *handler.Handler) http.Handler {
 
 	r.Get("/health", h.Health.Check)
 
-	return otelhttp.NewHandler(r, "gophprofile-server")
+	return otelhttp.NewHandler(r, "gophprofile-server",
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			return r.Method + " " + r.URL.Path
+		}),
+	)
 }
