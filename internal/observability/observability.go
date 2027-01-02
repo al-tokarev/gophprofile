@@ -7,13 +7,13 @@ import (
 	"log/slog"
 
 	"github.com/al-tokarev/gophprofile/internal/config"
-	obervabilitylogging "github.com/al-tokarev/gophprofile/internal/observability/logging"
+	observabilitylogging "github.com/al-tokarev/gophprofile/internal/observability/logging"
 	"github.com/al-tokarev/gophprofile/internal/observability/metrics"
 	"github.com/al-tokarev/gophprofile/internal/observability/tracing"
 )
 
 func Init(ctx context.Context, cfg *config.Options, serviceName string) (*slog.Logger, *metrics.Metrics, func(context.Context) error, error) {
-	logger, loggingShutdown, err := obervabilitylogging.InitLoggerProvider(ctx, cfg.OTLPLogsEndpoint, serviceName)
+	logger, loggingShutdown, err := observabilitylogging.InitLoggerProvider(ctx, cfg.OTLPLogsEndpoint, serviceName, cfg.LogLevel)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("init logging: %w", err)
 	}

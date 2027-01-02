@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -80,6 +79,14 @@ func run() error {
 	}
 	defer br.Close()
 
+	defer func() {
+		obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer obsCancel()
+		if err := shutdownObservability(obsShutdownCtx); err != nil {
+			logger.Error("observability shutdown failed", "error", err)
+		}
+	}()
+
 	if err := metrics.RegisterInfraMetrics(db, br, logger); err != nil {
 		return fmt.Errorf("register infra metrics: %w", err)
 	}
@@ -107,7 +114,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("Server is starting", "addr", server.Addr)
+		logger.Info("Server is starting", "addr", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -116,7 +123,7 @@ func run() error {
 
 	select {
 	case <-ctx.Done():
-		slog.Info("Shutdown signal received")
+		logger.Info("Shutdown signal received")
 	case err := <-errCh:
 		if err != nil {
 			return fmt.Errorf("server error: %w", err)
@@ -130,13 +137,7 @@ func run() error {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("server shutdown: %w", err)
 	}
-	slog.Info("Server stopped gracefully")
-
-	obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer obsCancel()
-	if err := shutdownObservability(obsShutdownCtx); err != nil {
-		slog.Error("observability shutdown failed", "error", err)
-	}
+	logger.Info("Server stopped gracefully")
 
 	return nil
 }

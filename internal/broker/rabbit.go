@@ -175,7 +175,7 @@ func (r *RabbitMQ) Consume(ctx context.Context, queue string, handler func(conte
 					span.RecordError(err)
 					span.SetStatus(codes.Error, err.Error())
 
-					r.logger.Error("handle message failed", "queue", queue, "error", err)
+					r.logger.ErrorContext(ctx, "handle message failed", "queue", queue, "error", err)
 					if errors.Is(err, ErrPermanent) {
 						_ = msg.Nack(false, false)
 					} else {

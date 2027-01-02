@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/sdk/metric"
@@ -39,11 +40,16 @@ func InitMeterProvider(ctx context.Context, endpoint string, serviceName string)
 			metric.NewPeriodicReader(
 				exporter,
 				metric.WithInterval(60*time.Second),
+				metric.WithProducer(runtime.NewProducer()),
 			),
 		),
 	)
 
 	otel.SetMeterProvider(meterProvider)
+
+	if err := runtime.Start(runtime.WithMeterProvider(meterProvider)); err != nil {
+		return nil, fmt.Errorf("runtime metrics: %w", err)
+	}
 
 	shutdown := func(ctx context.Context) error {
 		shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

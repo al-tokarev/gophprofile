@@ -31,6 +31,9 @@ func NewRouter(h *handler.Handler, logger *slog.Logger) http.Handler {
 
 	return otelhttp.NewHandler(r, "gophprofile-server",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			if r.Pattern != "" {
+				return r.Method + " " + r.Pattern
+			}
 			return r.Method + " " + r.URL.Path
 		}),
 	)

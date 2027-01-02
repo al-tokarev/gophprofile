@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -38,7 +37,7 @@ func run() error {
 		return err
 	}
 
-	logger, _, shutdownObservability, err := observability.Init(context.Background(), cfg, "gophprofile-server")
+	logger, _, shutdownObservability, err := observability.Init(context.Background(), cfg, "gophprofile-worker")
 	if err != nil {
 		return fmt.Errorf("init observability: %w", err)
 	}
@@ -62,6 +61,14 @@ func run() error {
 	}
 	defer br.Close()
 
+	defer func() {
+		obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer obsCancel()
+		if err := shutdownObservability(obsShutdownCtx); err != nil {
+			logger.Error("observability shutdown failed", "error", err)
+		}
+	}()
+
 	w := worker.New(repo, s3m, logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -76,18 +83,12 @@ func run() error {
 		return br.Consume(gctx, "avatar.delete", w.HandleDeleteEvent)
 	})
 
-	slog.Info("worker started", "queues", []string{"avatar.uploaded", "avatar.delete"})
+	logger.Info("worker started", "queues", []string{"avatar.uploaded", "avatar.delete"})
 
 	if err := g.Wait(); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
 
-	obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer obsCancel()
-	if err := shutdownObservability(obsShutdownCtx); err != nil {
-		slog.Error("observability shutdown failed", "error", err)
-	}
-
-	slog.Info("worker stopped gracefully")
+	logger.Info("worker stopped gracefully")
 	return nil
 }

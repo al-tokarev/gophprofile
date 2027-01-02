@@ -76,11 +76,12 @@ curl -i -X DELETE http://localhost:8080/api/v1/avatars/<id> -H "X-User-ID: user1
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | `siloadmin`/`siloadmin` |
 | `S3_USE_SSL` | `false` |
 | `RABBIT_URL` | `amqp://gophprofile:gophprofile@rabbitmq:5672/` |
-| `HTTP_ADDR` | адрес HTTP-сервера; обязателен для server и worker (используется в валидации конфига) |
+| `HTTP_ADDR` | адрес HTTP-сервера; обязателен для server (используется в валидации конфига) |
 | `MAX_UPLOAD_BYTE_SIZE` | `10485760` (10 MiB) |
 | `OTLP_LOGS_ENDPOINT` | otel-collector:4317 (gRPC) |
 | `OTLP_TRACES_ENDPOINT` | otel-collector:4317 (gRPC) |
 | `OTLP_METRICS_ENDPOINT` | otel-collector:4318 (HTTP) |
+| `LOG_LEVEL` | уровень логирования: `debug`, `info`, `warn`, `error` (по умолчанию `info`) |
 | `TRACE_SAMPLING_RATIO` | доля сэмплируемых трейсов, по умолчанию 1.0 (всё); в Docker — 0.1 |
 
 ## Наблюдаемость
@@ -111,6 +112,7 @@ curl -s http://localhost:8889/metrics | grep avatars_
 ### Логи
 
 `slog` → `otelslog` → Collector → Loki (native OTLP ingestion, не JSON в теле).
+логи дублируются в stderr (JSON) как fallback при недоступном collector
 
 В Loki:
 - **тело лога** — только текст сообщения (`Request is finish`, `worker started`, `handle upload`);

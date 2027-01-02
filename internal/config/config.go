@@ -23,6 +23,7 @@ type Options struct {
 	OTLPLogsEndpoint    string
 	OTLPMetricsEndpoint string
 	OTLPTracesEndpoint  string
+	LogLevel            string
 	SamplingRatio       float64
 }
 
@@ -34,6 +35,7 @@ func NewConfig(args []string) (*Options, error) {
 		OTLPLogsEndpoint:    "localhost:4317",
 		OTLPTracesEndpoint:  "localhost:4317",
 		OTLPMetricsEndpoint: "localhost:4318",
+		LogLevel:            "info",
 	}
 
 	if err := loadFromEnv(opts); err != nil {
@@ -100,6 +102,9 @@ func loadFromEnv(opts *Options) error {
 	} else {
 		opts.SamplingRatio = 1.0
 	}
+	if v, ok := os.LookupEnv("LOG_LEVEL"); ok {
+		opts.LogLevel = v
+	}
 
 	return nil
 }
@@ -139,6 +144,12 @@ func (opts *Options) validate() error {
 	}
 	if err := ValidateHostPort(opts.OTLPTracesEndpoint, "OTLPTraces"); err != nil {
 		return err
+	}
+
+	switch opts.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("invalid LOG_LEVEL: %q", opts.LogLevel)
 	}
 
 	return nil
