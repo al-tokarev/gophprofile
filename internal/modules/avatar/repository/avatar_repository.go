@@ -9,7 +9,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
+
+var tracer = otel.Tracer("gophprofile-repository")
 
 type AvatarRepository struct {
 	db *pgxpool.Pool
@@ -22,6 +28,16 @@ func NewRepository(db *pgxpool.Pool) *AvatarRepository {
 }
 
 func (repo *AvatarRepository) Create(ctx context.Context, avatar *avatar.Avatar) (*avatar.Avatar, error) {
+	ctx, span := tracer.Start(ctx, "db.create_avatar",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "INSERT"),
+			attribute.String("avatar.user_id", avatar.UserID),
+		),
+	)
+	defer span.End()
+
 	query := `
 		INSERT INTO avatars 
 		(id, user_id, file_name, mime_type, size_bytes, s3_key, upload_status) 
@@ -32,6 +48,8 @@ func (repo *AvatarRepository) Create(ctx context.Context, avatar *avatar.Avatar)
 
 	err := repo.db.QueryRow(ctx, query, avatar.ID, avatar.UserID, avatar.FileName, avatar.MimeType, avatar.SizeBytes, avatar.S3Key, avatar.UploadStatus).Scan(&avatar.ThumbnailS3Keys, &avatar.ProcessingStatus, &avatar.CreatedAt, &avatar.UpdatedAt, &avatar.DeletedAt)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("create avatar row: %w", err)
 	}
 
@@ -39,6 +57,16 @@ func (repo *AvatarRepository) Create(ctx context.Context, avatar *avatar.Avatar)
 }
 
 func (repo *AvatarRepository) FindAll(ctx context.Context, userID string) ([]avatar.Avatar, error) {
+	ctx, span := tracer.Start(ctx, "db.find_all_avatars",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "SELECT"),
+			attribute.String("avatar.user_id", userID),
+		),
+	)
+	defer span.End()
+
 	query := `
 		SELECT 
 			id, file_name, mime_type, size_bytes, s3_key, thumbnail_s3_keys, 
@@ -50,6 +78,8 @@ func (repo *AvatarRepository) FindAll(ctx context.Context, userID string) ([]ava
 
 	rows, err := repo.db.Query(ctx, query, userID)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("find list: %w", err)
 	}
 	defer rows.Close()
@@ -62,12 +92,16 @@ func (repo *AvatarRepository) FindAll(ctx context.Context, userID string) ([]ava
 			&ava.UploadStatus, &ava.ProcessingStatus, &ava.CreatedAt, &ava.UpdatedAt, &ava.DeletedAt,
 		)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return nil, fmt.Errorf("scan row: %w", err)
 		}
 		list = append(list, ava)
 	}
 
 	if rows.Err() != nil {
+		span.RecordError(rows.Err())
+		span.SetStatus(codes.Error, rows.Err().Error())
 		return nil, fmt.Errorf("rows list: %w", rows.Err())
 	}
 
@@ -75,6 +109,16 @@ func (repo *AvatarRepository) FindAll(ctx context.Context, userID string) ([]ava
 }
 
 func (repo *AvatarRepository) FindByID(ctx context.Context, id uuid.UUID) (*avatar.Avatar, error) {
+	ctx, span := tracer.Start(ctx, "db.find_avatar_by_id",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "SELECT"),
+			attribute.String("avatar.id", id.String()),
+		),
+	)
+	defer span.End()
+
 	query := `
 		SELECT 
 			user_id, file_name, mime_type, size_bytes, s3_key, thumbnail_s3_keys, 
@@ -92,6 +136,8 @@ func (repo *AvatarRepository) FindByID(ctx context.Context, id uuid.UUID) (*avat
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, avatar.ErrNotFound
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("get avatar row: %w", err)
 	}
 
@@ -99,6 +145,16 @@ func (repo *AvatarRepository) FindByID(ctx context.Context, id uuid.UUID) (*avat
 }
 
 func (repo *AvatarRepository) FindByUserID(ctx context.Context, userID string) (*avatar.Avatar, error) {
+	ctx, span := tracer.Start(ctx, "db.find_avatar_by_user_id",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "SELECT"),
+			attribute.String("avatar.user_id", userID),
+		),
+	)
+	defer span.End()
+
 	query := `
 		SELECT 
 			id, file_name, mime_type, size_bytes, s3_key, thumbnail_s3_keys, 
@@ -118,6 +174,8 @@ func (repo *AvatarRepository) FindByUserID(ctx context.Context, userID string) (
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, avatar.ErrNotFound
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("get avatar row: %w", err)
 	}
 
@@ -125,6 +183,17 @@ func (repo *AvatarRepository) FindByUserID(ctx context.Context, userID string) (
 }
 
 func (repo *AvatarRepository) DeleteByID(ctx context.Context, id uuid.UUID, userID string) (*avatar.Avatar, error) {
+	ctx, span := tracer.Start(ctx, "db.delete_avatar_by_id",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "UPDATE"),
+			attribute.String("avatar.id", id.String()),
+			attribute.String("avatar.user_id", userID),
+		),
+	)
+	defer span.End()
+
 	query := `
 		UPDATE avatars
 		SET deleted_at = now(), updated_at = now()
@@ -142,6 +211,8 @@ func (repo *AvatarRepository) DeleteByID(ctx context.Context, id uuid.UUID, user
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, avatar.ErrNotFound
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("delete avatar: %w", err)
 	}
 
@@ -149,6 +220,16 @@ func (repo *AvatarRepository) DeleteByID(ctx context.Context, id uuid.UUID, user
 }
 
 func (repo *AvatarRepository) DeleteByUserID(ctx context.Context, userID string) (*avatar.Avatar, error) {
+	ctx, span := tracer.Start(ctx, "db.delete_avatar_by_user_id",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "UPDATE"),
+			attribute.String("avatar.user_id", userID),
+		),
+	)
+	defer span.End()
+
 	query := `
 		UPDATE avatars
 		SET deleted_at = now(), updated_at = now()
@@ -170,6 +251,8 @@ func (repo *AvatarRepository) DeleteByUserID(ctx context.Context, userID string)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, avatar.ErrNotFound
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("delete avatar: %w", err)
 	}
 
@@ -182,6 +265,17 @@ func (repo *AvatarRepository) UpdateProcessingStatus(
 	status string,
 	thumbs map[string]string,
 ) error {
+	ctx, span := tracer.Start(ctx, "db.update_processing_status",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", "UPDATE"),
+			attribute.String("avatar.id", id.String()),
+			attribute.String("avatar.status", status),
+		),
+	)
+	defer span.End()
+
 	query := `
 		UPDATE avatars
 		SET processing_status = $1,
@@ -192,6 +286,8 @@ func (repo *AvatarRepository) UpdateProcessingStatus(
 
 	tag, err := repo.db.Exec(ctx, query, status, thumbs, id)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return fmt.Errorf("update processing status: %w", err)
 	}
 	if tag.RowsAffected() == 0 {

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/al-tokarev/gophprofile/internal/broker"
@@ -15,7 +16,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
 
 // fakeRepo — фейковая реализация Repository для тестов.
@@ -268,9 +268,11 @@ func TestHandleUploadEvent(t *testing.T) {
 		},
 	}
 
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w := New(tt.repo, tt.s3, zap.NewNop().Sugar())
+			w := New(tt.repo, tt.s3, logger)
 			err := w.HandleUploadEvent(context.Background(), tt.body)
 
 			if tt.wantErr {

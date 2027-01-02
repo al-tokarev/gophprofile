@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/al-tokarev/gophprofile/internal/broker"
 	"github.com/al-tokarev/gophprofile/internal/modules/avatar"
 	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
-	"go.uber.org/zap"
 )
 
 type S3Client interface {
@@ -29,13 +29,13 @@ type Repository interface {
 
 // Worker обрабатывает события из RabbitMQ.
 type Worker struct {
-	repo Repository
-	s3   S3Client
-	l    *zap.SugaredLogger
+	repo   Repository
+	s3     S3Client
+	logger *slog.Logger
 }
 
-func New(repo Repository, s3 S3Client, l *zap.SugaredLogger) *Worker {
-	return &Worker{repo: repo, s3: s3, l: l}
+func New(repo Repository, s3 S3Client, logger *slog.Logger) *Worker {
+	return &Worker{repo: repo, s3: s3, logger: logger}
 }
 
 // HandleUploadEvent создаёт миниатюры 100x100 и 300x300.
@@ -45,7 +45,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 		return permanent(fmt.Errorf("unmarshal upload event: %w", err))
 	}
 
-	w.l.Infow("handle upload", "avatar_id", e.AvatarID)
+	w.logger.InfoContext(ctx, "handle upload", "avatar_id", e.AvatarID)
 
 	ava, err := w.repo.FindByID(ctx, e.AvatarID)
 	if err != nil {
@@ -55,7 +55,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 		return fmt.Errorf("find avatar: %w", err)
 	}
 	if ava.ProcessingStatus == avatar.ProcessingStatusCompleted {
-		w.l.Infow("avatar already processed", "avatar_id", e.AvatarID)
+		w.logger.InfoContext(ctx, "avatar already processed", "avatar_id", e.AvatarID)
 		return nil
 	}
 
@@ -127,7 +127,7 @@ func (w *Worker) HandleUploadEvent(ctx context.Context, body []byte) error {
 		return fmt.Errorf("set completed: %w", err)
 	}
 
-	w.l.Infow("avatar processed", "avatar_id", e.AvatarID, "thumbs", thumbs)
+	w.logger.InfoContext(ctx, "avatar processed", "avatar_id", e.AvatarID, "thumbs", thumbs)
 	return nil
 }
 
@@ -149,7 +149,7 @@ func (w *Worker) HandleDeleteEvent(ctx context.Context, body []byte) error {
 		return errors.Join(errs...)
 	}
 
-	w.l.Infow("avatar files deleted", "avatar_id", e.AvatarID)
+	w.logger.InfoContext(ctx, "avatar files deleted", "avatar_id", e.AvatarID)
 	return nil
 }
 

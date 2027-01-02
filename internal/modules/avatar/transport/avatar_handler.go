@@ -1,17 +1,17 @@
 package avatartransport
 
-import "go.uber.org/zap"
+import "log/slog"
 
 type AvatarHandler struct {
 	s             AvatarService
-	l             *zap.SugaredLogger
 	maxUploadSize int64
+	logger        *slog.Logger
 }
 
-func NewHandler(s AvatarService, l *zap.SugaredLogger, maxUploadSize int64) *AvatarHandler {
+func NewHandler(s AvatarService, maxUploadSize int64, logger *slog.Logger) *AvatarHandler {
 	return &AvatarHandler{
 		s:             s,
-		l:             l,
 		maxUploadSize: maxUploadSize,
+		logger:        logger,
 	}
 }

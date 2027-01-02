@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -18,10 +16,11 @@ import (
 	"github.com/al-tokarev/gophprofile/internal/database"
 	"github.com/al-tokarev/gophprofile/internal/database/migrations"
 	"github.com/al-tokarev/gophprofile/internal/handler"
-	"github.com/al-tokarev/gophprofile/internal/logger"
 	avatarrepository "github.com/al-tokarev/gophprofile/internal/modules/avatar/repository"
 	avatarservice "github.com/al-tokarev/gophprofile/internal/modules/avatar/service"
 	avatartransport "github.com/al-tokarev/gophprofile/internal/modules/avatar/transport"
+	"github.com/al-tokarev/gophprofile/internal/observability"
+	"github.com/al-tokarev/gophprofile/internal/observability/metrics"
 	"github.com/al-tokarev/gophprofile/internal/router"
 	"github.com/al-tokarev/gophprofile/internal/s3"
 	"github.com/al-tokarev/gophprofile/internal/transport"
@@ -50,15 +49,13 @@ func run() error {
 		return err
 	}
 
-	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
-		return fmt.Errorf("incorrect host: %w", err)
-	} else if _, err := strconv.Atoi(port); err != nil {
-		return fmt.Errorf("incorrect port: %w", err)
+	if err := config.ValidateHostPort(cfg.HTTPAddr, "HTTP addr"); err != nil {
+		return err
 	}
 
-	l, err := logger.NewLogger(cfg.AppENV)
+	logger, mtrcs, shutdownObservability, err := observability.Init(context.Background(), cfg, "gophprofile-server")
 	if err != nil {
-		return err
+		return fmt.Errorf("init observability: %w", err)
 	}
 
 	if err := runMigrations(cfg.DatabaseDSN); err != nil {
@@ -76,19 +73,31 @@ func run() error {
 		return fmt.Errorf("s3: %w", err)
 	}
 
-	br, err := broker.NewRabbitMQ(cfg.RabbitURL, l)
+	br, err := broker.NewRabbitMQ(cfg.RabbitURL, logger)
 	if err != nil {
 		return fmt.Errorf("rabbitmq: %w", err)
 	}
 	defer br.Close()
 
+	defer func() {
+		obsShutdownCtx, obsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer obsCancel()
+		if err := shutdownObservability(obsShutdownCtx); err != nil {
+			logger.Error("observability shutdown failed", "error", err)
+		}
+	}()
+
+	if err := metrics.RegisterInfraMetrics(db, br, logger); err != nil {
+		return fmt.Errorf("register infra metrics: %w", err)
+	}
+
 	avatarRepository := avatarrepository.NewRepository(db)
-	avatarService := avatarservice.NewService(avatarRepository, s3manager, br, l)
-	avatarHandler := avatartransport.NewHandler(avatarService, l, cfg.MaxUploadByteSize)
+	avatarService := avatarservice.NewService(avatarRepository, s3manager, br, mtrcs, logger)
+	avatarHandler := avatartransport.NewHandler(avatarService, cfg.MaxUploadByteSize, logger)
 
 	healthHandler := transport.NewHealthHandler(db, s3manager, br)
 
-	h := router.NewRouter(handler.NewHandler(avatarHandler, healthHandler), l)
+	h := router.NewRouter(handler.NewHandler(avatarHandler, healthHandler), logger)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -105,7 +114,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		l.Infow("Server is starting", "addr", server.Addr)
+		logger.Info("Server is starting", "addr", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -114,7 +123,7 @@ func run() error {
 
 	select {
 	case <-ctx.Done():
-		l.Infow("Shutdown signal received")
+		logger.Info("Shutdown signal received")
 	case err := <-errCh:
 		if err != nil {
 			return fmt.Errorf("server error: %w", err)
@@ -128,7 +137,8 @@ func run() error {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("server shutdown: %w", err)
 	}
-	l.Infow("Server stopped gracefully")
+	logger.Info("Server stopped gracefully")
+
 	return nil
 }
 

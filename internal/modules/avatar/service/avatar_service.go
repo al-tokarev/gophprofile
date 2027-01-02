@@ -7,12 +7,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
+	"time"
 
 	"github.com/al-tokarev/gophprofile/internal/broker"
 	"github.com/al-tokarev/gophprofile/internal/modules/avatar"
 	avatardto "github.com/al-tokarev/gophprofile/internal/modules/avatar/dto"
+	"github.com/al-tokarev/gophprofile/internal/observability/metrics"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 )
 
 type EventPublisher interface {
@@ -29,19 +31,27 @@ type AvatarService struct {
 	repo      AvatarRepository
 	s3manager S3Manager
 	broker    EventPublisher
-	l         *zap.SugaredLogger
+	mtrcs     *metrics.Metrics
+	logger    *slog.Logger
 }
 
-func NewService(repo AvatarRepository, s3manager S3Manager, broker EventPublisher, l *zap.SugaredLogger) *AvatarService {
+func NewService(repo AvatarRepository, s3manager S3Manager, broker EventPublisher, mtrcs *metrics.Metrics, logger *slog.Logger) *AvatarService {
 	return &AvatarService{
 		repo:      repo,
 		s3manager: s3manager,
 		broker:    broker,
-		l:         l.With(zap.String("component", "avatar service")),
+		mtrcs:     mtrcs,
+		logger:    logger,
 	}
 }
 
 func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*avatar.Avatar, error) {
+	start := time.Now()
+	status := "ok"
+	defer func() {
+		s.mtrcs.RecordUpload(ctx, status, time.Since(start).Seconds())
+	}()
+
 	avatarID := uuid.New()
 	ext := s.extFromMime(in.MimeType)
 	s3Key := fmt.Sprintf("avatars/%s/%s/original%s", in.UserID, avatarID, ext)
@@ -58,13 +68,15 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 
 	err := s.s3manager.PutObject(ctx, a.S3Key, a.SizeBytes, in.Content, a.MimeType)
 	if err != nil {
+		status = "fail"
 		return nil, fmt.Errorf("err by put object: %w", err)
 	}
 
 	createdA, err := s.repo.Create(ctx, a)
 	if err != nil {
+		status = "fail"
 		if delErr := s.s3manager.DeleteObject(ctx, a.S3Key); delErr != nil {
-			s.l.Errorw("compensate delete object failed",
+			s.logger.ErrorContext(ctx, "compensate delete object failed",
 				"avatar_id", a.ID,
 				"s3_key", a.S3Key,
 				"error", delErr,
@@ -78,7 +90,7 @@ func (s *AvatarService) Create(ctx context.Context, in avatardto.UploadInput) (*
 		UserID:   createdA.UserID,
 		S3Key:    createdA.S3Key,
 	}); err != nil {
-		s.l.Errorw("publish upload event failed", "avatar_id", createdA.ID, "error", err)
+		s.logger.ErrorContext(ctx, "publish upload event failed", "avatar_id", createdA.ID, "error", err)
 	}
 
 	return createdA, nil
@@ -135,7 +147,7 @@ func (s *AvatarService) DeleteByID(ctx context.Context, id uuid.UUID, userID str
 		AvatarID: ava.ID,
 		S3Keys:   keys,
 	}); err != nil {
-		s.l.Errorw("publish delete event failed", "avatar_id", ava.ID, "error", err)
+		s.logger.ErrorContext(ctx, "publish delete event failed", "avatar_id", ava.ID, "error", err)
 	}
 
 	return ava, nil
@@ -156,7 +168,7 @@ func (s *AvatarService) DeleteByUserID(ctx context.Context, userID string) (*ava
 		AvatarID: ava.ID,
 		S3Keys:   keys,
 	}); err != nil {
-		s.l.Errorw("publish delete event failed", "avatar_id", ava.ID, "error", err)
+		s.logger.ErrorContext(ctx, "publish delete event failed", "avatar_id", ava.ID, "error", err)
 	}
 
 	return ava, nil
